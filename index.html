@@ -4248,6 +4248,7 @@ progress::-moz-progress-bar { background: #3d6a58; }
  layer.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close.click();}});const pictureClose=button('','final25-picture-close',()=>{const outer=wrap.closest('.modal')?.querySelector('.close-button');if(outer)outer.click();else close.click();});pictureClose.setAttribute('aria-label','Закрыть письмо');layer.append(img2,pictureClose);art.append(img,hit);copy.append(open);wrap.append(art,copy,layer);body.append(wrap);
  }
  
+  let slotSevenMemory={};
   function showGift(gift, origin = {}) {
     openPanel({kind: "gift", ...origin, giftId: gift.id}, "День " + gift.day + " · " + gift.category, gift.title);
     if (gift.id === "gift-01") showWelcomeGift();
@@ -4271,10 +4272,27 @@ progress::-moz-progress-bar { background: #3d6a58; }
  const download=button('Скачать сертификат','button primary',()=>{const a=document.createElement('a');a.href=certs[active];a.download='Сертификат-2027-'+(active+1)+'.png';a.click();});
  detail.append(close,certificate,download,button('К автомату','button',()=>{overlay.hidden=true;}));overlay.append(detail);
  function showCert(n){active=n;certificate.src=certs[n];overlay.hidden=false;close.focus();}
- let busy=false, attempts=0;const phrases=['Чудо уже в пути, просто застряло в сугробе!','Новогодняя удача где-то рядом!','Пусть сегодня будет повод улыбнуться!'];
- let result=null;try{const stored=localStorage.getItem((gift.day === 22 ? 'advent-wish-day22-independent-v2' : 'advent20-single-v1'));if(stored!==null && /^[012]$/.test(stored))result=Number(stored);}catch(e){}
+ let busy=false;
+ const slotKey='advent-slots-seven-v1', day=String(gift.day), otherDay=day==='13'?'22':'13';
+ function loadSlots(){try{const saved=JSON.parse(localStorage.getItem(slotKey)||'null');if(saved&&typeof saved==='object')slotSevenMemory=saved;}catch(e){}return slotSevenMemory;}
+ function saveSlots(state){slotSevenMemory=state;try{localStorage.setItem(slotKey,JSON.stringify(state));}catch(e){}}
+ let state=loadSlots(), record=state[day]||{attempts:0,result:null,last:null}, result=record.result;
+ if(result===null&&Array.isArray(record.last))reels.forEach((im,i)=>im.src=symbols[record.last[i]]);
  function lock(){spinButton.disabled=true;lever.disabled=true;spinButton.textContent='Крутить';}
- function spin(){if(busy||result!==null)return;busy=true;const n=Math.floor(Math.random()*3);result=n;try{localStorage.setItem((gift.day === 22 ? 'advent-wish-day22-independent-v2' : 'advent20-single-v1'),String(n));}catch(e){}lock();art.classList.add('slot20-spinning');reels.forEach((im,i)=>{let tick=setInterval(()=>{im.src=symbols[Math.floor(Math.random()*4)];},90);setTimeout(()=>{clearInterval(tick);im.src=symbols[n];im.style.setProperty('animation','none','important');if(i===2){busy=false;art.classList.remove('slot20-spinning');art.classList.add('slot20-win');setTimeout(()=>art.classList.remove('slot20-win'),1100);showCert(n);side.append(button('Открыть свой сертификат','button',()=>showCert(n)));}},900+i*350);});}
+ function unlock(){spinButton.disabled=false;lever.disabled=false;}
+ function spin(){
+   if(busy||result!==null)return;
+   state=loadSlots();record=state[day]||{attempts:0,result:null,last:null};
+   if(record.result!==null){result=record.result;lock();reels.forEach(im=>im.src=symbols[result]);showCert(result);return;}
+   busy=true;lock();
+   const attempts=record.attempts+1, win=attempts>=7;
+   let combo,n=null;
+   if(win){const excluded=state[otherDay]?.result;const available=[0,1,2].filter(v=>v!==excluded);n=available[Math.floor(Math.random()*available.length)];combo=[n,n,n];result=n;}
+   else{do{combo=Array.from({length:3},()=>Math.floor(Math.random()*4));}while(combo.every(v=>v===combo[0])||JSON.stringify(combo)===JSON.stringify(record.last));}
+   state[day]={attempts,result:n,last:combo};saveSlots(state);
+   art.classList.add('slot20-spinning');
+   reels.forEach((im,i)=>{im.style.removeProperty('animation');const tick=setInterval(()=>{im.src=symbols[Math.floor(Math.random()*4)];},90);setTimeout(()=>{clearInterval(tick);im.src=symbols[combo[i]];im.style.setProperty('animation','none','important');if(i===2){busy=false;art.classList.remove('slot20-spinning');if(win){art.classList.add('slot20-win');setTimeout(()=>art.classList.remove('slot20-win'),1100);if(art.isConnected){showCert(n);side.append(button('Открыть свой сертификат','button',()=>showCert(n)));}}else unlock();}},900+i*350);});
+ }
 
  const spinButton=button('','slot20-hit slot20-spin',spin);spinButton.setAttribute('aria-label','Крутить');const lever=button('','slot20-hit slot20-lever',spin);lever.setAttribute('aria-label','Потянуть рычаг');spinButton.textContent='Крутить';art.append(element('div','slot20-machine-title','Автомат желаний'),spinButton,lever);const layout=element('div','slot20-layout'),side=element('div','slot20-side'),rules=element('section','slot20-rules'),prizes=element('section','slot20-prizes');
  rules.append(element('h3','','Как это работает?'),element('p','slot20-instruction','Нажми «Крутить» → Дождись результата → Получи свой подарок!'));
@@ -4472,8 +4490,9 @@ progress::-moz-progress-bar { background: #3d6a58; }
     actions.append(cancel, button("Сбросить прогресс", "button primary", () => {
       progress = blankProgress();
       try {
+        slotSevenMemory={};
         localStorage.removeItem(storageKey);
-        for (const key of ["advent20-single-v1", "advent-wish-day22-independent-v2", "advent20-certificates"]) localStorage.removeItem(key);
+        for (const key of ["advent20-single-v1", "advent-wish-day22-independent-v2", "advent20-certificates", "advent-slots-seven-v1"]) localStorage.removeItem(key);
         storageBlocked = false;
       } catch { storageBlocked = true; }
       storageNotice.hidden = !storageBlocked;
@@ -4600,7 +4619,8 @@ progress::-moz-progress-bar { background: #3d6a58; }
   }
 
   $("h1").textContent = calendar.title;
-  $(".description").textContent = calendar.description;
+  $(".description").textContent = calendar.description.replace("заберите то,", "заберите\nто,");
+  $(".description").style.whiteSpace = "pre-line";
   storageNotice.hidden = !storageBlocked;
   for (const [name, image] of Object.entries(calendar.images)) {
     ad.classList.add("no-" + name);
