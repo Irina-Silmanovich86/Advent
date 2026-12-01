@@ -4567,27 +4567,38 @@ progress::-moz-progress-bar { background: #3d6a58; }
     showFindings();
   });
 
-  bindAction(resetButton, () => {
-    returnFocus = resetButton;
-    openPanel({kind: "reset"}, "Прогресс календаря", "Начать заново?");
-    body.append(element("p", "gift-intro", "Окошки снова закроются. Находки, избранное и настройка звука этого календаря будут сброшены."));
-    const cancel = button("Отмена", "button outline", closePanel);
-    actions.append(cancel, button("Сбросить прогресс", "button primary", () => {
-      progress = blankProgress();
-      try {
-        slotSevenMemory={};
-        localStorage.removeItem(storageKey);
-        for (const key of ["advent20-single-v1", "advent-wish-day22-independent-v2", "advent20-certificates", "advent-slots-seven-v1"]) localStorage.removeItem(key);
-        storageBlocked = false;
-      } catch { storageBlocked = true; }
-      storageNotice.hidden = !storageBlocked;
-      closePanel();
-      refresh();
-      stopPurr();
-      playMusic();
-      notify(storageBlocked ? "Прогресс сброшен в этой вкладке." : "Прогресс календаря сброшен.");
-    }));
-    focusPanel(cancel);
+  // Inline confirmation avoids modal hit-testing in mobile embedded browsers.
+  const resetConfirm = element("div", "reset-inline-confirm");
+  resetConfirm.hidden = true;
+  resetConfirm.style.cssText = "padding:16px;margin:0 auto 18px;width:min(620px,calc(100% - 28px));box-sizing:border-box;background:#fffaf4;border:1px solid #ddd2c3;border-radius:16px;text-align:center;position:relative;z-index:5;pointer-events:auto;";
+  const resetQuestion = element("p", "", "Начать заново? Открытые подарки, избранное, попытки и выигрыши будут сброшены.");
+  resetQuestion.style.margin = "0 0 12px";
+  const resetChoices = element("div", "");
+  resetChoices.style.cssText = "display:flex;flex-wrap:wrap;justify-content:center;gap:8px;";
+  const resetCancel = button("Отмена", "button outline");
+  const resetApply = button("Сбросить прогресс", "button primary");
+  resetChoices.append(resetCancel, resetApply);
+  resetConfirm.append(resetQuestion, resetChoices);
+  resetButton.closest(".footer").after(resetConfirm);
+  resetButton.addEventListener("click", () => {
+    resetConfirm.hidden = !resetConfirm.hidden;
+    if (!resetConfirm.hidden) resetConfirm.scrollIntoView({block:"nearest"});
+  });
+  resetCancel.addEventListener("click", () => { resetConfirm.hidden = true; });
+  resetApply.addEventListener("click", () => {
+    progress = blankProgress();
+    slotSevenMemory = {};
+    let failed = false;
+    for (const key of [storageKey, "advent20-single-v1", "advent-wish-day22-independent-v2", "advent20-certificates", "advent-slots-seven-v1"]) {
+      try { localStorage.removeItem(key); } catch { failed = true; }
+    }
+    storageBlocked = failed;
+    resetConfirm.hidden = true;
+    refresh();
+    storageNotice.hidden = !storageBlocked;
+    stopPurr();
+    playMusic();
+    notify(storageBlocked ? "Прогресс сброшен в этой вкладке." : "Прогресс календаря сброшен.");
   });
 
   const music = new Audio();
