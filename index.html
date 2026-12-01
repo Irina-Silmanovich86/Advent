@@ -381,11 +381,11 @@
 (() => {
   // НАСТРОЙКИ КАЛЕНДАРЯ
   const calendar = {
-    openingMode: "all",           // "all" — все дни; "dates" — по датам
+    openingMode: "dates",         // "all" — все дни; "dates" — по датам
     startDate: "2026-12-01",      // Дата первого окна в формате ГГГГ-ММ-ДД
-    timeZone: "Europe/Moscow",   // Часовой пояс календаря
-    id: "colleagues-2026",       // Смените для отдельного календаря с новым прогрессом
-    version: 1,                  // Версия содержимого
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, // Местное время устройства
+    id: "colleagues-2026-dates", // Новый id, чтобы календарь стартовал с чистого прогресса
+    version: 2,                   // Версия содержимого
     title: "Для вас кое-что есть",
     description: "В зимнем доме спрятаны игры, предсказания, уютные идеи и новогоднее настроение. Откройте ставни и заберите то, что найдёте внутри.",
     preferLocalAssets: false, // Относительные файлы для GitHub Pages, ссылки для Тильды
@@ -3262,7 +3262,7 @@ progress::-moz-progress-bar { background: #3d6a58; }
   function refresh(available = getAvailable()) {
     for (const gift of calendar.gifts) {
       const {control, number} = windowButtons.get(gift.id);
-      const allowed = available.has(gift.day) || progress.collected.has(gift.id);
+      const allowed = available.has(gift.day);
       const open = allowed && progress.opened.has(gift.id);
       control.classList.toggle("open", open);
       control.classList.toggle("future", !allowed);
@@ -3275,7 +3275,7 @@ progress::-moz-progress-bar { background: #3d6a58; }
       control.setAttribute("aria-label", "День " + gift.day + ". " + hint);
       control.title = hint;
     }
-    const count = progress.collected.size;
+    const count = calendar.gifts.filter(gift => available.has(gift.day) && progress.collected.has(gift.id)).length;
     $(".count").textContent = count + " / " + calendar.gifts.length;
     $("progress").max = calendar.gifts.length;
     $("progress").value = count;
@@ -3290,7 +3290,7 @@ progress::-moz-progress-bar { background: #3d6a58; }
 
   function allowedNow(gift) {
     const available = getAvailable();
-    if (available.has(gift.day) || progress.collected.has(gift.id)) return true;
+    if (available.has(gift.day)) return true;
     refresh(available);
     notify(settingsNotice.hidden ? "День " + gift.day + " откроется " + openingDate(gift.day) : settingsNotice.textContent);
     return false;
@@ -4250,6 +4250,7 @@ progress::-moz-progress-bar { background: #3d6a58; }
  
   let slotSevenMemory={};
   function showGift(gift, origin = {}) {
+    if (!allowedNow(gift)) return;
     openPanel({kind: "gift", ...origin, giftId: gift.id}, "День " + gift.day + " · " + gift.category, gift.title);
     if (gift.id === "gift-01") showWelcomeGift();
     else if (holidayPostcardData[gift.id]) showHolidayPostcard(gift);
@@ -4458,7 +4459,7 @@ progress::-moz-progress-bar { background: #3d6a58; }
         : "Отметьте подарок сердечком, чтобы он появился здесь."));
     } else {
       const list = element("ul", "findings-list");
-      for (const gift of calendar.gifts.filter(gift => ids.has(gift.id))) {
+      for (const gift of calendar.gifts.filter(gift => ids.has(gift.id) && getAvailable().has(gift.day))) {
         const row = button("", "finding-row", () => showGift(gift, {
           source: "findings", filter, listScroll: body.scrollTop
         }));
