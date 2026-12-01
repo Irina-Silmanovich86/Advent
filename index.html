@@ -3168,6 +3168,13 @@ progress::-moz-progress-bar { background: #3d6a58; }
  .ad :is(button,[tabindex]):focus, .ad :is(button,[tabindex]):focus-visible {outline:none!important;outline-offset:0!important;-webkit-tap-highlight-color:transparent;}
 }
 .modal.mobile-dialog :is(button,[tabindex]):focus,.modal.mobile-dialog :is(button,[tabindex]):focus-visible {outline:none!important;outline-offset:0!important;}
+.modal.mobile-dialog:not([open]){display:none!important;}
+.modal.mobile-dialog[open]{display:block!important;touch-action:pan-y;}
+.modal.mobile-dialog .panel-header,.modal.mobile-dialog .panel-actions{pointer-events:auto!important;}
+.modal.mobile-dialog .panel-header .close-button{z-index:2147483640!important;}
+.modal.mobile-dialog .panel-actions button{min-height:44px;}
+.ad .calendar-save-preview img{-webkit-touch-callout:default!important;-webkit-user-select:auto!important;user-select:auto!important;}
+@media(max-width:700px){.modal :focus,.modal :focus-visible{outline:none!important;outline-offset:0!important;}}
 </style>` + markup;
   shadow.append(template.content.cloneNode(true));
   const $ = selector => shadow.querySelector(selector);
@@ -3184,9 +3191,19 @@ progress::-moz-progress-bar { background: #3d6a58; }
 
   const storageNotice = $(".storage-error");
   const settingsNotice = $(".settings-error");
-  const dialog = $(".modal");
+  let dialog = $(".modal");
   const mobileBackdrop = $(".mobile-modal-backdrop");
   const mobileDialog = matchMedia("(pointer: coarse), (hover: none)").matches || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  // On touch devices avoid native dialog hit-testing in embedded WebViews.
+  if (mobileDialog) {
+    const replacement = document.createElement('div');
+    for (const attr of dialog.attributes) replacement.setAttribute(attr.name,attr.value);
+    replacement.setAttribute('role','dialog');
+    replacement.classList.add('mobile-dialog');
+    Object.defineProperty(replacement,'open',{get(){return this.hasAttribute('open');}});
+    replacement.append(...dialog.childNodes);
+    dialog.replaceWith(replacement); dialog=replacement;
+  }
   let savedOverflow = "";
   function displayPanel() {
     if (dialog.open) return;
@@ -3243,10 +3260,19 @@ progress::-moz-progress-bar { background: #3d6a58; }
     return node;
   }
 
+  function bindAction(control, action) {
+    let start=null, last=0;
+    if(mobileDialog) {
+      control.addEventListener('touchstart',e=>{if(e.touches.length===1)start=[e.touches[0].clientX,e.touches[0].clientY];else start=null;},{passive:true});
+      control.addEventListener('touchcancel',()=>{start=null;});
+      control.addEventListener('touchend',e=>{const t=e.changedTouches[0];const p=start;start=null;if(!p||!t||Math.hypot(t.clientX-p[0],t.clientY-p[1])>12||control.disabled)return; e.preventDefault();last=Date.now();action.call(control,e);},{passive:false});
+    }
+    control.addEventListener('click',e=>{if(Date.now()-last<700)return;action.call(control,e);});
+  }
   function button(text, classes, action) {
     const control = element("button", classes, text);
     control.type = "button";
-    if (action) control.addEventListener("click", action);
+    if (action) bindAction(control, action);
     return control;
   }
 
@@ -3410,6 +3436,7 @@ progress::-moz-progress-bar { background: #3d6a58; }
   let modalScreen = null;
 
   function openPanel(screen, label, heading) {
+    ad.querySelector('.calendar-save-preview')?.remove();
     modalScreen = screen;
     dialog.classList.toggle('welcome-modal', screen?.kind === 'gift' && ['gift-01','gift-07','gift-18','gift-24'].includes(screen.giftId));
     dialog.classList.toggle('magic-modal', screen?.kind === 'gift' && (screen.giftId === 'gift-03' || screen.giftId === 'gift-12'));
@@ -3438,6 +3465,7 @@ progress::-moz-progress-bar { background: #3d6a58; }
   }
 
   function closePanel() {
+    ad.querySelector('.calendar-save-preview')?.remove();
     if (modalScreen?.source === "findings") {
       showFindings(modalScreen.filter, modalScreen.giftId, modalScreen.listScroll);
       return;
@@ -3448,7 +3476,7 @@ progress::-moz-progress-bar { background: #3d6a58; }
     returnFocus = null;
   }
 
-  $(".close-button").addEventListener("click", closePanel);
+  bindAction($(".close-button"), closePanel);
   dialog.addEventListener("cancel", event => { event.preventDefault(); closePanel(); });
   // События на подложке не прокручивают страницу за карточкой.
   dialog.addEventListener("wheel", event => {
@@ -3484,6 +3512,48 @@ progress::-moz-progress-bar { background: #3d6a58; }
     area.remove();
     previousFocus?.focus({preventScroll: true});
     status.textContent = copied ? "Текст скопирован." : "Браузер запретил копирование. Выделите текст вручную или скачайте .txt.";
+  }
+
+  function imageFile(source, name) {
+    const match = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(source);
+    if (!match) return null;
+    const mime = match[1], raw = atob(match[2]), bytes = new Uint8Array(raw.length);
+    for (let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
+    const ext = mime === 'image/jpeg' ? 'jpg' : mime.split('/')[1];
+    return new File([bytes], name.replace(/\.[^.]+$/, '')+'.'+ext, {type:mime});
+  }
+  function saveCalendarImage(source, name) {
+    if (!mobileDialog) {
+      const file = imageFile(source,name), link = element('a');
+      const url = file ? URL.createObjectURL(file) : source;
+      link.href=url; link.download=file ? file.name : name;
+      actions.append(link); link.click(); link.remove();
+      if(file) setTimeout(()=>URL.revokeObjectURL(url),30000);
+      return;
+    }
+    ad.querySelector('.calendar-save-preview')?.remove();
+    const layer=element('div','calendar-save-preview');
+    layer.style.cssText='position:fixed;inset:0;z-index:2147483646;background:#172c2bec;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;pointer-events:auto;';
+    const pane=element('div');
+    pane.style.cssText='box-sizing:border-box;width:min(100%,560px);max-height:92dvh;overflow:auto;overscroll-behavior:contain;background:#fffaf4;border-radius:16px;padding:14px;display:flex;flex-direction:column;align-items:center;gap:12px;';
+    const picture=element('img'); picture.src=source; picture.alt='Изображение для сохранения';
+    picture.style.cssText='display:block;max-width:100%;max-height:65vh;object-fit:contain;width:auto;height:auto;pointer-events:auto;-webkit-touch-callout:default!important;user-select:auto!important;-webkit-user-select:auto!important;';
+    const hint=element('p','','Нажмите и удерживайте изображение, затем выберите «Сохранить изображение» или «Добавить в Фото», если браузер предлагает этот вариант.');
+    hint.style.cssText='margin:0;text-align:center;font-size:14px;line-height:1.4;color:#304a40;';
+    const controls=element('div'); controls.style.cssText='display:flex;flex-wrap:wrap;justify-content:center;gap:8px;';
+    let file=null;try{file=imageFile(source,name);}catch(e){}
+    if(file && navigator.share && navigator.canShare) {
+      let supported=false;try{supported=navigator.canShare({files:[file]});}catch(e){}
+      if(supported) controls.append(button('Поделиться','button primary',()=>{navigator.share({files:[file]}).catch(e=>{if(e.name!=='AbortError')hint.textContent='Не удалось открыть меню. Попробуйте удерживать изображение или открыть календарь в Safari / Chrome.';});}));
+    }
+    controls.append(button('Закрыть','button outline',()=>layer.remove()));
+    const note=element('p','','Если MAX не предлагает сохранение, откройте календарь в Safari или Chrome.');
+    note.style.cssText='margin:0;text-align:center;font-size:12px;color:#56655f;';
+    const direct=button('Скачать файл','button outline',()=>{
+      try{const link=element('a');link.href=source;link.download=file?file.name:name;layer.append(link);link.click();link.remove();}catch(e){hint.textContent='Удерживайте картинку или откройте календарь в Safari / Chrome.';}
+    });
+    controls.prepend(direct);
+    pane.append(picture,hint,controls,note);layer.append(pane);ad.append(layer);
   }
 
   function downloadGift(gift) {
@@ -4304,9 +4374,9 @@ progress::-moz-progress-bar { background: #3d6a58; }
  const reels=[0,3,1].map((n,i)=>{const r=element('div','slot20-reel');r.style.left=[24.0,40.8,57.7][i]+'%';const im=element('img');im.src=symbols[n];r.append(im);art.append(r);return im;});
  const status=element('p','slot20-status','Все попытки бесплатны. Собери три сертификата!');status.setAttribute('aria-live','polite');
  const overlay=element('div','slot20-overlay');overlay.hidden=true;const detail=element('div','slot20-detail');const certificate=element('img');certificate.alt='Новогодний сертификат';let active=0;const close=button('×','slot20-close',()=>{overlay.hidden=true;});close.setAttribute('aria-label','Закрыть сертификат');
- const download=button('Скачать сертификат','button primary',()=>{const a=document.createElement('a');a.href=certs[active];a.download='Сертификат-2027-'+(active+1)+'.png';a.click();});
+ const download=button('Скачать сертификат','button primary',()=>{saveCalendarImage(certs[active],'Сертификат-2027-'+(active+1)+'.png');});
  detail.append(close,certificate,download,button('К автомату','button',()=>{overlay.hidden=true;}));overlay.append(detail);
- function showCert(n){active=n;certificate.src=certs[n];overlay.hidden=false;close.focus();}
+ function showCert(n){active=n;certificate.src=certs[n];overlay.hidden=false;if(!mobileDialog)close.focus();}
  let busy=false;
  const slotKey='advent-slots-seven-v1', day=String(gift.day), otherDay=day==='13'?'22':'13';
  function loadSlots(){try{const saved=JSON.parse(localStorage.getItem(slotKey)||'null');if(saved&&typeof saved==='object')slotSevenMemory=saved;}catch(e){}return slotSevenMemory;}
@@ -4425,42 +4495,22 @@ progress::-moz-progress-bar { background: #3d6a58; }
     const back = origin.source === "findings" ? "К находкам" : "К календарю";
     if (gift.id === "gift-02") {
       actions.append(button("Скачать открытку", "button primary", () => {
-        const link = element("a");
-        link.href = goatDay2Image;
-        link.download = "2027_god_ognennoj_kozy.png";
-        actions.append(link);
-        link.click();
-        link.remove();
+        saveCalendarImage(goatDay2Image, "2027_god_ognennoj_kozy.png");
       }));
     }
     if (gift.id === "gift-01") {
       actions.append(button("Скачать открытку", "button primary", () => {
-        const link = element("a");
-        link.href = firstPostcardDataUrl;
-        link.download = "otkrytka_1_dekabrya.png";
-        actions.append(link);
-        link.click();
-        link.remove();
+        saveCalendarImage(firstPostcardDataUrl, "otkrytka_1_dekabrya.png");
       }));
     }
     if (holidayPostcardData[gift.id]) {
       actions.append(button("Скачать открытку", "button primary", () => {
-        const link = element("a");
-        link.href = holidayPostcardData[gift.id];
-        link.download = "otkrytka_" + gift.day + "_dekabrya.png";
-        actions.append(link);
-        link.click();
-        link.remove();
+        saveCalendarImage(holidayPostcardData[gift.id], "otkrytka_" + gift.day + "_dekabrya.png");
       }));
     }
     if (gift.image) {
       actions.append(button("Скачать открытку", "button primary", () => {
-        const link = element("a");
-        link.href = gift.id === "gift-01" ? firstPostcardDataUrl : gift.image;
-        link.download = gift.downloadName || "novogodnyaya-otkrytka.png";
-        actions.append(link);
-        link.click();
-        link.remove();
+        saveCalendarImage(gift.id === "gift-01" ? firstPostcardDataUrl : gift.image, gift.downloadName || "novogodnyaya-otkrytka.png");
       }));
     }
     if (gift.id !== "gift-01" && gift.id !== "gift-02" && gift.id !== "gift-03" && gift.id !== "gift-12" && gift.id !== "gift-13" && gift.id !== "gift-04" && gift.id !== "gift-05" && gift.id !== "gift-06" && gift.id !== "gift-10" && gift.id !== "gift-09" && gift.id !== "gift-08" && gift.id !== "gift-11" && gift.id !== "gift-17" && gift.id !== "gift-21" && gift.id !== "gift-20" && gift.id !== "gift-22" && gift.id !== "gift-14" && gift.id !== "gift-23" && gift.id !== "gift-25" && gift.id !== "gift-16" && !holidayPostcardData[gift.id]) {
@@ -4517,7 +4567,7 @@ progress::-moz-progress-bar { background: #3d6a58; }
     showFindings();
   });
 
-  resetButton.addEventListener("click", () => {
+  bindAction(resetButton, () => {
     returnFocus = resetButton;
     openPanel({kind: "reset"}, "Прогресс календаря", "Начать заново?");
     body.append(element("p", "gift-intro", "Окошки снова закроются. Находки, избранное и настройка звука этого календаря будут сброшены."));
