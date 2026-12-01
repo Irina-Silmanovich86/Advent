@@ -1309,6 +1309,7 @@ progress::-moz-progress-bar { background: #3d6a58; }
     <button type="button" class="reset-button">Начать заново</button>
   </footer>
   <p class="toast" role="status"></p>
+  <div class="mobile-modal-backdrop" hidden aria-hidden="true"></div>
   <dialog class="modal" aria-labelledby="advent-modal-title">
     <div class="panel">
       <header class="panel-header">
@@ -3155,6 +3156,18 @@ progress::-moz-progress-bar { background: #3d6a58; }
 }
 .modal.welcome-modal .panel-body { background: transparent !important; }
 .modal.salad-modal .panel-body { background: transparent !important; }
+
+.mobile-modal-backdrop {position:fixed;inset:0;background:#14303d8c;z-index:2147483000;touch-action:none;}
+.modal.mobile-dialog[open] {position:fixed!important;inset:0!important;margin:auto!important;height:fit-content;max-height:calc(100vh - 24px)!important;max-height:calc(100dvh - 24px)!important;z-index:2147483001!important;pointer-events:auto!important;}
+.modal.mobile-dialog .panel {max-height:calc(100vh - 26px);max-height:calc(100dvh - 26px);}
+.modal.mobile-dialog .panel-header {position:relative;}
+.modal.mobile-dialog .close-button {position:relative;z-index:1000!important;pointer-events:auto!important;touch-action:manipulation;}
+.modal.mobile-dialog .panel-actions {position:relative;z-index:10;pointer-events:auto;}
+.modal.mobile-dialog button {touch-action:manipulation;-webkit-tap-highlight-color:transparent;}
+@media (pointer:coarse), (hover:none) {
+ .ad :is(button,[tabindex]):focus, .ad :is(button,[tabindex]):focus-visible {outline:none!important;outline-offset:0!important;-webkit-tap-highlight-color:transparent;}
+}
+.modal.mobile-dialog :is(button,[tabindex]):focus,.modal.mobile-dialog :is(button,[tabindex]):focus-visible {outline:none!important;outline-offset:0!important;}
 </style>` + markup;
   shadow.append(template.content.cloneNode(true));
   const $ = selector => shadow.querySelector(selector);
@@ -3172,6 +3185,27 @@ progress::-moz-progress-bar { background: #3d6a58; }
   const storageNotice = $(".storage-error");
   const settingsNotice = $(".settings-error");
   const dialog = $(".modal");
+  const mobileBackdrop = $(".mobile-modal-backdrop");
+  const mobileDialog = matchMedia("(pointer: coarse), (hover: none)").matches || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  let savedOverflow = "";
+  function displayPanel() {
+    if (dialog.open) return;
+    if (!mobileDialog && typeof dialog.showModal === "function") { dialog.showModal(); return; }
+    dialog.classList.add("mobile-dialog");
+    mobileBackdrop.hidden = false;
+    savedOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    dialog.setAttribute("open", "");
+    dialog.setAttribute("aria-modal", "true");
+  }
+  function dismissPanel() {
+    if (dialog.classList.contains("mobile-dialog")) {
+      dialog.removeAttribute("open");
+      mobileBackdrop.hidden = true;
+      document.documentElement.style.overflow = savedOverflow;
+      dialog.removeAttribute("aria-modal");
+    } else if (dialog.open) dialog.close();
+  }
   const title = $(".panel h2");
   const panelLabel = $(".panel-label");
   const body = $(".panel-body");
@@ -3395,11 +3429,11 @@ progress::-moz-progress-bar { background: #3d6a58; }
     body.replaceChildren();
     actions.hidden = false;
     actions.replaceChildren();
-    if (!dialog.open) dialog.showModal();
+    displayPanel();
   }
 
   function focusPanel(target = title) {
-    target.focus({preventScroll: true});
+    if (!mobileDialog) target.focus({preventScroll: true});
     body.scrollTop = 0;
   }
 
@@ -3408,9 +3442,9 @@ progress::-moz-progress-bar { background: #3d6a58; }
       showFindings(modalScreen.filter, modalScreen.giftId, modalScreen.listScroll);
       return;
     }
-    dialog.close();
+    dismissPanel();
     modalScreen = null;
-    returnFocus?.focus({preventScroll: true});
+    if (!mobileDialog) returnFocus?.focus({preventScroll: true});
     returnFocus = null;
   }
 
@@ -3421,7 +3455,7 @@ progress::-moz-progress-bar { background: #3d6a58; }
     if (!body.contains(event.target)) event.preventDefault();
   }, {passive: false});
   dialog.addEventListener("touchmove", event => {
-    if (!body.contains(event.target)) event.preventDefault();
+    if (!mobileDialog && !body.contains(event.target)) event.preventDefault();
   }, {passive: false});
 
   function giftPlainText(gift) {
@@ -4497,10 +4531,10 @@ progress::-moz-progress-bar { background: #3d6a58; }
         storageBlocked = false;
       } catch { storageBlocked = true; }
       storageNotice.hidden = !storageBlocked;
+      closePanel();
+      refresh();
       stopPurr();
       playMusic();
-      refresh();
-      closePanel();
       notify(storageBlocked ? "Прогресс сброшен в этой вкладке." : "Прогресс календаря сброшен.");
     }));
     focusPanel(cancel);
